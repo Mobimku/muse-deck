@@ -43,6 +43,19 @@ Key modules (`src-tauri/src/`):
   geolocation/WebRTC presentation per route + selected profile, and
   the initialization script that applies it in account pages.
 
+## Studio pages
+
+A Studio page (`studio.rs`) is an account whose `studio_url` is set:
+the row opens that Muse Studio dashboard instead of muse.ai. It goes
+through `create_account_webview` like every account, so profile
+isolation, the fixed forwarder proxy, zero IPC and fail-closed
+behaviour are identical and no hard rule changes. The differences are
+the home URL (`account_home`) and the navigation allowlist
+(`account_navigation_allowed`): the dashboard's own host plus
+`*.cloudflareaccess.com`, where Cloudflare Access hosts its sign-in.
+The address is validated to an `https` origin without credentials
+before it is stored. Cookie import refuses Studio pages.
+
 ## Why a local forwarder (the 0x8007139F lesson)
 
 Tauri/wry sets a webview's proxy at creation time; there is no supported

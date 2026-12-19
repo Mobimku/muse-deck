@@ -135,6 +135,9 @@ real buttons step by step.
   by default and WebRTC (a browser feature that can leak your
   real IP) is blocked, even while the microphone is in use.
   Microphone/camera ask first, per account.
+- **Muse Studio page (this fork, desktop)**: add your Muse Studio
+  dashboard as one more row next to the accounts, on the same
+  Internet route and with its own separate sign-in.
 - **Other routes (optional)** — manual SOCKS5/HTTP proxy, a
   VLESS/VMess link, or an SSH tunnel to your own VPS, tucked
   under **Other route options** with the same protection.

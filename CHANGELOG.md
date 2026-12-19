@@ -3,6 +3,19 @@
 All notable changes to Muse Deck. Release downloads and checksums are on
 [GitHub Releases](https://github.com/moccalatte/muse-deck/releases).
 
+## Unreleased (this fork)
+
+- **Muse Studio page (desktop).** "+ Add Muse Studio" under the
+  account list opens a Muse Studio dashboard as one more row. It is
+  an ordinary account view: its own isolated profile, the same
+  Internet route as every account (blocked while the route is
+  unverified), no access to the app's controls. Only its home
+  address and the hosts it may load differ: the dashboard itself
+  and its Cloudflare Access sign-in. E-mail autofill and cookie
+  import stay Muse-only. Not on Android yet. Proven so far: unit
+  tests, clippy, typecheck and build on Linux; not yet run in a
+  window on any OS.
+
 ## v0.3.1 (unified release — all platforms)
 
 - **Timezone no longer leaks while the VPN is off.** Privacy

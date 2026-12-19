@@ -120,6 +120,7 @@ mod tests {
             email_autofill: true,
             last_active_at: None,
             sleeping: false,
+            studio_url: None,
         });
         state.profiles.push(VpnProfileMeta {
             id: "p1".into(),
