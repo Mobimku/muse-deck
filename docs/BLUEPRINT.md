@@ -43,6 +43,33 @@ Key modules (`src-tauri/src/`):
   geolocation/WebRTC presentation per route + selected profile, and
   the initialization script that applies it in account pages.
 
+## Studio pages
+
+A Studio page (`studio.rs`) is an account whose `studio_url` is set:
+the row opens that Muse Studio dashboard instead of muse.ai. It goes
+through `create_account_webview` like every account, so profile
+isolation, the fixed forwarder proxy, zero IPC and fail-closed
+behaviour are identical and no hard rule changes. The differences are
+the home URL (`account_home`) and the navigation allowlist
+(`account_navigation_allowed`): the dashboard's own host plus
+`*.cloudflareaccess.com`, where Cloudflare Access hosts its sign-in.
+The address is validated to an `https` origin without credentials
+before it is stored. Cookie import refuses Studio pages.
+
+## Running on a server (no system browser)
+
+Muse Deck can run on a headless Linux machine with its screen
+streamed (Xvfb, a window manager, VNC). Two things differ there.
+A window manager is required: without one, popups have no frame and
+cannot be moved, raised or closed. And there is no browser to hand
+external links to, so `MUSE_DECK_NO_SYSTEM_BROWSER=1` keeps them
+inside: `on_new_window` accepts any `https` target, the popup may
+navigate to any `https` site, and a popup that left Muse closes when
+a Muse page finishes loading in it again (`left_muse` + the popup's
+`on_page_load`). Same profile, same forwarder proxy, zero IPC as
+any other popup. Same-tab links to other sites in the account view
+are still dropped there.
+
 ## Why a local forwarder (the 0x8007139F lesson)
 
 Tauri/wry sets a webview's proxy at creation time; there is no supported

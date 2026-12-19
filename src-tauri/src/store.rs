@@ -61,6 +61,12 @@ pub struct Account {
     /// Persisted so a restart does not wake everything at once.
     #[serde(default)]
     pub sleeping: bool,
+    /// Set for a Studio page: the row opens this Muse Studio
+    /// dashboard instead of muse.ai (see `studio.rs`). Absent for
+    /// Muse accounts and in state written before Studio pages
+    /// existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub studio_url: Option<String>,
 }
 
 /// Metadata for an optional alternative-route profile (VLESS/VMess
@@ -924,6 +930,7 @@ mod tests {
             email_autofill: true,
             last_active_at: None,
             sleeping: false,
+            studio_url: None,
         });
         state.route = RoutePref::Vpn;
         let text = serde_json::to_string(&state).unwrap();

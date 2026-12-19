@@ -13,6 +13,7 @@ mod media;
 mod route;
 mod sshroute;
 mod store;
+mod studio;
 mod tunnel;
 mod update;
 mod wgconf;
@@ -90,6 +91,22 @@ fn home_url() -> String {
         }
     }
     HOME_URL.to_string()
+}
+
+/// True when this machine has no desktop browser to hand links to:
+/// Muse Deck running on a server with its screen streamed elsewhere
+/// (`MUSE_DECK_NO_SYSTEM_BROWSER=1`). Links and connector sign-ins
+/// that normally leave for the system browser then open in a popup
+/// of the same account instead, because otherwise they go nowhere
+/// and leave a blank popup behind.
+fn no_system_browser() -> bool {
+    std::env::var("MUSE_DECK_NO_SYSTEM_BROWSER").is_ok_and(|v| v == "1")
+}
+
+fn is_muse_host(url: &Url) -> bool {
+    url.host_str()
+        .map(|h| h == "muse.ai" || h.ends_with(".muse.ai"))
+        .unwrap_or(false)
 }
 
 fn test_home_active() -> bool {
@@ -254,6 +271,14 @@ fn snapshot(app: &AppHandle) -> Snapshot {
                     == store::VaultEntryStatus::Ok,
                 session_status: match &account.last_url {
                     None => "never-opened".to_string(),
+                    Some(url) if account.studio_url.is_some() => {
+                        let home = account.studio_url.as_deref().unwrap_or_default();
+                        if studio::on_dashboard(url, home) {
+                            "active".to_string()
+                        } else {
+                            "may-need-sign-in".to_string()
+                        }
+                    }
                     Some(url)
                         if url.contains("/login")
                             || url.contains("/signin")
@@ -416,6 +441,22 @@ fn navigation_allowed(url: &Url) -> bool {
     ALLOWED
         .iter()
         .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
+}
+
+/// `navigation_allowed` for one account: a Studio page may also load
+/// its own dashboard and that dashboard's Access sign-in.
+fn account_navigation_allowed(url: &Url, studio_url: Option<&str>) -> bool {
+    navigation_allowed(url) || studio_url.is_some_and(|home| studio::host_allowed(url, home))
+}
+
+/// Where an account's first load and its Home button go: muse.ai, or
+/// the Studio dashboard for a Studio page.
+fn account_home(account: &Account) -> Url {
+    account
+        .studio_url
+        .as_deref()
+        .and_then(|home| Url::parse(home).ok())
+        .unwrap_or_else(|| Url::parse(&home_url()).unwrap())
 }
 
 fn account_label(account_id: &str) -> String {
@@ -620,10 +661,11 @@ fn create_account_webview(app: &AppHandle, account: &Account) -> Result<(), Stri
         .last_url
         .as_deref()
         .and_then(|u| Url::parse(u).ok())
-        .filter(navigation_allowed)
-        .unwrap_or_else(|| Url::parse(&home_url()).unwrap());
+        .filter(|url| account_navigation_allowed(url, account.studio_url.as_deref()))
+        .unwrap_or_else(|| account_home(account));
 
     let account_id = account.id.clone();
+    let studio_nav = account.studio_url.clone();
     let app_nav = app.clone();
     let app_popup = app.clone();
     let app_download = app.clone();
@@ -683,7 +725,7 @@ fn create_account_webview(app: &AppHandle, account: &Account) -> Result<(), Stri
                 });
                 return false;
             }
-            if navigation_allowed(url) {
+            if account_navigation_allowed(url, studio_nav.as_deref()) {
                 true
             } else {
                 let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
@@ -691,15 +733,28 @@ fn create_account_webview(app: &AppHandle, account: &Account) -> Result<(), Stri
             }
         })
         .on_new_window(move |url, features| {
-            if !navigation_allowed(&url) {
+            let stays_inside = no_system_browser() && url.scheme() == "https";
+            if !stays_inside
+                && !account_navigation_allowed(&url, popup_account.studio_url.as_deref())
+            {
                 let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
                 return NewWindowResponse::Deny;
             }
+            // Without a system browser a popup may travel to another
+            // site (a connector's sign-in) and come back to Muse. It
+            // closes once Muse has loaded again, and only if it left.
+            let left_muse =
+                std::sync::Arc::new(std::sync::atomic::AtomicBool::new(!is_muse_host(&url)));
+            let left_muse_nav = left_muse.clone();
+            let app_loaded = app_popup.clone();
             // Auth popup: same isolated profile and same proxy as the account.
             let auth_label = format!("auth-{}", uuid::Uuid::new_v4());
             let app_close = app_popup.clone();
+            let studio_auth = popup_account.studio_url.clone();
             let account_label_for_reload = account_label(&popup_account.id);
             let auth_label_for_close = auth_label.clone();
+            let auth_label_loaded = auth_label.clone();
+            let account_label_loaded = account_label(&popup_account.id);
             // Clamp the popup to the main window so it cannot open
             // taller/wider than the screen on small displays.
             let (popup_w, popup_h) = app_popup
@@ -735,12 +790,31 @@ fn create_account_webview(app: &AppHandle, account: &Account) -> Result<(), Stri
             .user_agent(user_agent())
             .initialization_script(popup_init)
             .window_features(features)
-            .on_navigation(move |url| {
-                if url
-                    .host_str()
-                    .map(|h| h == "muse.ai" || h.ends_with(".muse.ai"))
-                    .unwrap_or(false)
+            .on_page_load(move |_window, payload| {
+                // The return leg of a round trip: Muse has loaded the
+                // page the other site sent the popup back to.
+                if no_system_browser()
+                    && matches!(payload.event(), PageLoadEvent::Finished)
+                    && is_muse_host(payload.url())
+                    && left_muse.load(std::sync::atomic::Ordering::SeqCst)
                 {
+                    if let Some(win) = app_loaded.get_webview_window(&auth_label_loaded) {
+                        let _ = win.close();
+                    }
+                    if let Some(webview) = app_loaded.get_webview(&account_label_loaded) {
+                        let _ = webview.reload();
+                    }
+                }
+            })
+            .on_navigation(move |url| {
+                if no_system_browser() {
+                    if !is_muse_host(url) {
+                        left_muse_nav.store(true, std::sync::atomic::Ordering::SeqCst);
+                    }
+                    return url.scheme() == "https"
+                        || account_navigation_allowed(url, studio_auth.as_deref());
+                }
+                if is_muse_host(url) {
                     if let Some(win) = app_close.get_webview_window(&auth_label_for_close) {
                         let _ = win.close();
                     }
@@ -749,7 +823,7 @@ fn create_account_webview(app: &AppHandle, account: &Account) -> Result<(), Stri
                     }
                     return false;
                 }
-                if navigation_allowed(url) {
+                if account_navigation_allowed(url, studio_auth.as_deref()) {
                     true
                 } else {
                     let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
@@ -914,7 +988,7 @@ fn hide_account_webviews(app: &AppHandle) {
     for account in &accounts {
         if let Some(webview) = app.get_webview(&account_label(&account.id)) {
             if let Ok(url) = webview.url() {
-                if navigation_allowed(&url) {
+                if account_navigation_allowed(&url, account.studio_url.as_deref()) {
                     let state = app.state::<AppState>();
                     let mut store = state.store.lock().unwrap();
                     if let Some(stored) =
@@ -1597,19 +1671,35 @@ async fn check_ip(app: AppHandle) -> Result<Snapshot, String> {
 }
 
 #[tauri::command]
-async fn add_account(app: AppHandle, name: String) -> Result<Snapshot, String> {
+async fn add_account(
+    app: AppHandle,
+    name: String,
+    studio_url: Option<String>,
+) -> Result<Snapshot, String> {
+    // A Studio page is an account row that opens a Muse Studio
+    // dashboard; the address is checked before anything is stored.
+    let studio_url = studio_url
+        .as_deref()
+        .map(studio::normalize_url)
+        .transpose()?;
+    let fallback_name = if studio_url.is_some() {
+        "Studio"
+    } else {
+        "Account"
+    };
     let account = {
         let state = app.state::<AppState>();
         let mut store = state.store.lock().unwrap();
         let account = Account {
             id: uuid::Uuid::new_v4().to_string(),
-            name: wgconf::sanitize_name(&name, "Account"),
+            name: wgconf::sanitize_name(&name, fallback_name),
             profile_id: uuid::Uuid::new_v4().to_string(),
             last_url: None,
             email: None,
             email_autofill: true,
             last_active_at: None,
             sleeping: false,
+            studio_url,
         };
         store.state.accounts.push(account.clone());
         store.state.active_account_id = Some(account.id.clone());
@@ -2416,8 +2506,11 @@ async fn import_cookie(
     let (cookies, lang) = {
         let state = app.state::<AppState>();
         let store = state.store.lock().unwrap();
-        if !store.state.accounts.iter().any(|a| a.id == account_id) {
+        let Some(account) = store.state.accounts.iter().find(|a| a.id == account_id) else {
             return Err("That account no longer exists.".to_string());
+        };
+        if account.studio_url.is_some() {
+            return Err("Cookie import is for Muse accounts, not for a Studio page.".to_string());
         }
         (
             cookie::parse_cookie_paste(&paste, ui_lang(&store))?,
@@ -2721,9 +2814,7 @@ async fn nav_action(app: AppHandle, action: String) -> Result<(), String> {
             // toast makes the action visible even when the SPA
             // restores the same-looking page.
             if webview.reload().is_err() && webview.eval("location.reload()").is_err() {
-                let url = webview
-                    .url()
-                    .unwrap_or_else(|_| Url::parse(&home_url()).unwrap());
+                let url = webview.url().unwrap_or_else(|_| account_home(&account));
                 webview
                     .navigate(url)
                     .map_err(|e| format!("Could not reload the account page: {e}"))?;
@@ -2732,8 +2823,8 @@ async fn nav_action(app: AppHandle, action: String) -> Result<(), String> {
         }
         "home" => {
             webview
-                .navigate(Url::parse(&home_url()).unwrap())
-                .map_err(|e| format!("Could not open muse.ai: {e}"))?;
+                .navigate(account_home(&account))
+                .map_err(|e| format!("Could not open the home page: {e}"))?;
         }
         _ => {}
     }
@@ -3102,6 +3193,7 @@ async fn reset_app_data(app: AppHandle) -> Result<Snapshot, String> {
             email_autofill: true,
             last_active_at: None,
             sleeping: false,
+            studio_url: None,
         };
         store.state.active_account_id = Some(account.id.clone());
         store.state.accounts.push(account);
@@ -3681,14 +3773,22 @@ fn monitor_loop(app: AppHandle) {
 
             // Keep the URL pill and last_url fresh for SPA navigations.
             if tick.is_multiple_of(2) && state.machine.lock().unwrap().traffic_allowed() {
-                let active_id = {
+                let active = {
                     let store = state.store.lock().unwrap();
-                    store.state.active_account_id.clone()
+                    store.state.active_account_id.clone().map(|id| {
+                        let studio_url = store
+                            .state
+                            .accounts
+                            .iter()
+                            .find(|a| a.id == id)
+                            .and_then(|a| a.studio_url.clone());
+                        (id, studio_url)
+                    })
                 };
-                if let Some(active_id) = active_id {
+                if let Some((active_id, studio_url)) = active {
                     if let Some(webview) = app.get_webview(&account_label(&active_id)) {
                         if let Ok(url) = webview.url() {
-                            if navigation_allowed(&url) {
+                            if account_navigation_allowed(&url, studio_url.as_deref()) {
                                 let url = url.to_string();
                                 let mut changed = false;
                                 {
@@ -3798,6 +3898,7 @@ pub fn run() {
                     email_autofill: true,
                     last_active_at: None,
                     sleeping: false,
+                    studio_url: None,
                 };
                 store.state.active_account_id = Some(account.id.clone());
                 store.state.accounts.push(account);

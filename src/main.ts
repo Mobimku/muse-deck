@@ -14,6 +14,8 @@ interface Account {
   hasStoredCookie: boolean;
   sessionStatus: string;
   sleeping: boolean;
+  /** Set for a Studio page: the row opens this dashboard instead of muse.ai. */
+  studioUrl?: string | null;
 }
 
 interface AltProfileMeta {
@@ -571,13 +573,14 @@ function render(snap: Snapshot) {
     const li = document.createElement("li");
     li.className = `${account.id === snap.activeAccountId ? "active" : ""}${account.sleeping ? " sleeping" : ""}`;
     const initial = escapeHtml(account.name.trim().charAt(0).toUpperCase() || "A");
-    const status = account.sleeping
+    const sessionText = account.sleeping
       ? t("sleepingNow")
       : account.sessionStatus === "active"
         ? t("sessionActive")
         : account.sessionStatus === "may-need-sign-in"
           ? t("mayNeedSignIn")
           : t("neverOpened");
+    const status = account.studioUrl ? `${t("studioTag")} · ${sessionText}` : sessionText;
     const lastActive = account.lastActiveAt
       ? ` · ${t("lastActive", {
           when: new Date(account.lastActiveAt * 1000).toLocaleString(undefined, {
@@ -590,7 +593,7 @@ function render(snap: Snapshot) {
       : "";
     const on = !account.sleeping;
     li.innerHTML = `
-      <span class="avatar">${initial}</span>
+      <span class="avatar${account.studioUrl ? " studio" : ""}">${initial}</span>
       <span class="account-main">
         <span class="account-name">${escapeHtml(account.name)}</span>
         <span class="account-sub">${escapeHtml(status + lastActive)}</span>
@@ -632,7 +635,7 @@ function render(snap: Snapshot) {
 
   const active = snap.accounts.find((a) => a.id === snap.activeAccountId);
   const urlPill = $("url-pill");
-  const urlText = active?.lastUrl ?? "muse.ai";
+  const urlText = active?.lastUrl ?? active?.studioUrl ?? "muse.ai";
   urlPill.textContent = urlText.replace(/^https:\/\//, "");
   urlPill.title = urlText;
 
@@ -1005,9 +1008,14 @@ function showAccountMenu(account: Account, anchor: HTMLElement) {
   const menu = document.createElement("div");
   menu.className = "account-menu";
   menu.setAttribute("role", "menu");
+  // E-mail autofill and cookie import belong to muse.ai sign-in; a
+  // Studio page signs in through its own dashboard instead.
+  const museOnly = account.studioUrl
+    ? ""
+    : `<button type="button" data-menu="email">${t("accountEmail")}</button>
+    <button type="button" data-menu="cookie">${t("cookieButton")}</button>`;
   menu.innerHTML = `
-    <button type="button" data-menu="email">${t("accountEmail")}</button>
-    <button type="button" data-menu="cookie">${t("cookieButton")}</button>
+    ${museOnly}
     <button type="button" data-menu="rename">${t("rename")}</button>
     <button type="button" data-menu="delete" class="danger">${t("delete")}</button>`;
   document.body.appendChild(menu);
@@ -1328,6 +1336,18 @@ function wireEvents() {
       okLabel: t("add"),
       onOk: async (value) => {
         await invoke("add_account", { name: value });
+      },
+    });
+  });
+
+  $("add-studio").addEventListener("click", () => {
+    showModal({
+      title: t("addStudioTitle"),
+      bodyHtml: `<p>${t("addStudioBody")}</p>`,
+      input: { value: "", placeholder: t("studioAddress") },
+      okLabel: t("add"),
+      onOk: async (value) => {
+        await invoke("add_account", { name: t("studioName"), studioUrl: value });
       },
     });
   });

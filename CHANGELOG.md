@@ -3,6 +3,32 @@
 All notable changes to Muse Deck. Release downloads and checksums are on
 [GitHub Releases](https://github.com/moccalatte/muse-deck/releases).
 
+## Unreleased (this fork)
+
+- **Muse Studio page (desktop).** "+ Add Muse Studio" under the
+  account list opens a Muse Studio dashboard as one more row. It is
+  an ordinary account view: its own isolated profile, the same
+  Internet route as every account (blocked while the route is
+  unverified), no access to the app's controls. Only its home
+  address and the hosts it may load differ: the dashboard itself
+  and its Cloudflare Access sign-in. E-mail autofill and cookie
+  import stay Muse-only. Not on Android yet. Proven so far: unit
+  tests, clippy, typecheck and build on Linux, and a run in a Linux
+  window: add the page, restart, reach the Cloudflare Access page
+  and the Cloudflare login behind it. Not proven: completing a
+  sign-in, Windows, macOS.
+
+- **Running without a desktop browser (Linux server).** With
+  `MUSE_DECK_NO_SYSTEM_BROWSER=1`, links and connector sign-ins that
+  would leave for the system browser open in a popup of the same
+  account instead. A popup that visited another site closes by
+  itself once Muse has loaded again, and the account page reloads.
+  Before, a connector sign-in left a blank popup: its target was
+  handed to a browser that does not exist on a server. Default
+  behaviour is unchanged. Proven on Linux with a test page (popup
+  to another site, round trip back to muse.ai); not proven with a
+  real Muse connector.
+
 ## v0.3.1 (unified release — all platforms)
 
 - **Timezone no longer leaks while the VPN is off.** Privacy

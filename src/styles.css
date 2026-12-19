@@ -174,6 +174,9 @@ summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--accen
   background: var(--fill); color: var(--ink); font-weight: 600; font-size: 15px;
 }
 .account-list li.active .avatar { background: var(--accent); color: #fff; }
+/* A Studio page is a dashboard, not a Muse account: square corners tell them apart. */
+.avatar.studio { border-radius: 8px; }
+.add-studio { margin-top: 6px; }
 .account-name { flex: 1; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
