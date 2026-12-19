@@ -13,8 +13,10 @@ All notable changes to Muse Deck. Release downloads and checksums are on
   address and the hosts it may load differ: the dashboard itself
   and its Cloudflare Access sign-in. E-mail autofill and cookie
   import stay Muse-only. Not on Android yet. Proven so far: unit
-  tests, clippy, typecheck and build on Linux; not yet run in a
-  window on any OS.
+  tests, clippy, typecheck and build on Linux, and a run in a Linux
+  window: add the page, restart, reach the Cloudflare Access page
+  and the Cloudflare login behind it. Not proven: completing a
+  sign-in, Windows, macOS.
 
 ## v0.3.1 (unified release — all platforms)
 

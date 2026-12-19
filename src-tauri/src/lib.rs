@@ -256,10 +256,11 @@ fn snapshot(app: &AppHandle) -> Snapshot {
                 session_status: match &account.last_url {
                     None => "never-opened".to_string(),
                     Some(url) if account.studio_url.is_some() => {
-                        if studio::on_sign_in_page(url) {
-                            "may-need-sign-in".to_string()
-                        } else {
+                        let home = account.studio_url.as_deref().unwrap_or_default();
+                        if studio::on_dashboard(url, home) {
                             "active".to_string()
+                        } else {
+                            "may-need-sign-in".to_string()
                         }
                     }
                     Some(url)
