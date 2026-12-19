@@ -18,6 +18,17 @@ All notable changes to Muse Deck. Release downloads and checksums are on
   and the Cloudflare login behind it. Not proven: completing a
   sign-in, Windows, macOS.
 
+- **Running without a desktop browser (Linux server).** With
+  `MUSE_DECK_NO_SYSTEM_BROWSER=1`, links and connector sign-ins that
+  would leave for the system browser open in a popup of the same
+  account instead. A popup that visited another site closes by
+  itself once Muse has loaded again, and the account page reloads.
+  Before, a connector sign-in left a blank popup: its target was
+  handed to a browser that does not exist on a server. Default
+  behaviour is unchanged. Proven on Linux with a test page (popup
+  to another site, round trip back to muse.ai); not proven with a
+  real Muse connector.
+
 ## v0.3.1 (unified release — all platforms)
 
 - **Timezone no longer leaks while the VPN is off.** Privacy

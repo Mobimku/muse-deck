@@ -56,6 +56,20 @@ the home URL (`account_home`) and the navigation allowlist
 The address is validated to an `https` origin without credentials
 before it is stored. Cookie import refuses Studio pages.
 
+## Running on a server (no system browser)
+
+Muse Deck can run on a headless Linux machine with its screen
+streamed (Xvfb, a window manager, VNC). Two things differ there.
+A window manager is required: without one, popups have no frame and
+cannot be moved, raised or closed. And there is no browser to hand
+external links to, so `MUSE_DECK_NO_SYSTEM_BROWSER=1` keeps them
+inside: `on_new_window` accepts any `https` target, the popup may
+navigate to any `https` site, and a popup that left Muse closes when
+a Muse page finishes loading in it again (`left_muse` + the popup's
+`on_page_load`). Same profile, same forwarder proxy, zero IPC as
+any other popup. Same-tab links to other sites in the account view
+are still dropped there.
+
 ## Why a local forwarder (the 0x8007139F lesson)
 
 Tauri/wry sets a webview's proxy at creation time; there is no supported

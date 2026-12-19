@@ -93,6 +93,22 @@ fn home_url() -> String {
     HOME_URL.to_string()
 }
 
+/// True when this machine has no desktop browser to hand links to:
+/// Muse Deck running on a server with its screen streamed elsewhere
+/// (`MUSE_DECK_NO_SYSTEM_BROWSER=1`). Links and connector sign-ins
+/// that normally leave for the system browser then open in a popup
+/// of the same account instead, because otherwise they go nowhere
+/// and leave a blank popup behind.
+fn no_system_browser() -> bool {
+    std::env::var("MUSE_DECK_NO_SYSTEM_BROWSER").is_ok_and(|v| v == "1")
+}
+
+fn is_muse_host(url: &Url) -> bool {
+    url.host_str()
+        .map(|h| h == "muse.ai" || h.ends_with(".muse.ai"))
+        .unwrap_or(false)
+}
+
 fn test_home_active() -> bool {
     home_url() != HOME_URL
 }
@@ -717,16 +733,28 @@ fn create_account_webview(app: &AppHandle, account: &Account) -> Result<(), Stri
             }
         })
         .on_new_window(move |url, features| {
-            if !account_navigation_allowed(&url, popup_account.studio_url.as_deref()) {
+            let stays_inside = no_system_browser() && url.scheme() == "https";
+            if !stays_inside
+                && !account_navigation_allowed(&url, popup_account.studio_url.as_deref())
+            {
                 let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
                 return NewWindowResponse::Deny;
             }
+            // Without a system browser a popup may travel to another
+            // site (a connector's sign-in) and come back to Muse. It
+            // closes once Muse has loaded again, and only if it left.
+            let left_muse =
+                std::sync::Arc::new(std::sync::atomic::AtomicBool::new(!is_muse_host(&url)));
+            let left_muse_nav = left_muse.clone();
+            let app_loaded = app_popup.clone();
             // Auth popup: same isolated profile and same proxy as the account.
             let auth_label = format!("auth-{}", uuid::Uuid::new_v4());
             let app_close = app_popup.clone();
             let studio_auth = popup_account.studio_url.clone();
             let account_label_for_reload = account_label(&popup_account.id);
             let auth_label_for_close = auth_label.clone();
+            let auth_label_loaded = auth_label.clone();
+            let account_label_loaded = account_label(&popup_account.id);
             // Clamp the popup to the main window so it cannot open
             // taller/wider than the screen on small displays.
             let (popup_w, popup_h) = app_popup
@@ -762,12 +790,31 @@ fn create_account_webview(app: &AppHandle, account: &Account) -> Result<(), Stri
             .user_agent(user_agent())
             .initialization_script(popup_init)
             .window_features(features)
-            .on_navigation(move |url| {
-                if url
-                    .host_str()
-                    .map(|h| h == "muse.ai" || h.ends_with(".muse.ai"))
-                    .unwrap_or(false)
+            .on_page_load(move |_window, payload| {
+                // The return leg of a round trip: Muse has loaded the
+                // page the other site sent the popup back to.
+                if no_system_browser()
+                    && matches!(payload.event(), PageLoadEvent::Finished)
+                    && is_muse_host(payload.url())
+                    && left_muse.load(std::sync::atomic::Ordering::SeqCst)
                 {
+                    if let Some(win) = app_loaded.get_webview_window(&auth_label_loaded) {
+                        let _ = win.close();
+                    }
+                    if let Some(webview) = app_loaded.get_webview(&account_label_loaded) {
+                        let _ = webview.reload();
+                    }
+                }
+            })
+            .on_navigation(move |url| {
+                if no_system_browser() {
+                    if !is_muse_host(url) {
+                        left_muse_nav.store(true, std::sync::atomic::Ordering::SeqCst);
+                    }
+                    return url.scheme() == "https"
+                        || account_navigation_allowed(url, studio_auth.as_deref());
+                }
+                if is_muse_host(url) {
                     if let Some(win) = app_close.get_webview_window(&auth_label_for_close) {
                         let _ = win.close();
                     }
